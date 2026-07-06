@@ -59,6 +59,31 @@
         return container.querySelector('mjx-math[data-latex]')?.dataset?.latex?.trim() || null;
     }
 
+    // MathJax v2 renders formulas as visual <span class="MathJax"> trees (.mi, .mo,
+    // .mfrac, .mtable, ...) that only reflect layout. The real source lives in a
+    // sibling <script type="math/tex"> whose id matches the rendered frame's id
+    // (minus the "-Frame" suffix). Always read the source script, never the
+    // rendered spans or the .MJX_Assistive_MathML MathML fallback.
+    function getMathJaxV2SourceScript(mathJaxNode) {
+        if (!mathJaxNode?.id) return null;
+        const sourceId = mathJaxNode.id.replace(/-Frame$/, '');
+        const sourceScript = document.getElementById(sourceId);
+        if (sourceScript?.tagName === 'SCRIPT' && sourceScript.type?.startsWith('math/tex')) {
+            return sourceScript;
+        }
+        return null;
+    }
+
+    function getMathJaxV2Latex(mathJaxNode) {
+        return getMathJaxV2SourceScript(mathJaxNode)?.textContent?.trim() || null;
+    }
+
+    function extractMathJaxV2LatexFromClickTarget(target) {
+        const mathJaxNode = target.closest('.MathJax');
+        const latex = mathJaxNode ? getMathJaxV2Latex(mathJaxNode) : null;
+        return latex ? { node: mathJaxNode, latex } : null;
+    }
+
     function getMathJaxSelectedLatex(el) {
         const own = el.getAttribute('data-latex');
         if (own) return own.trim() || null;
@@ -75,6 +100,14 @@
         if (!latex) { showToast('No LaTeX found.'); return; }
         navigator.clipboard.writeText(latex)
             .then(() => { showToast('Copied!'); recordStat('mathjax', latex.length); })
+            .catch(() => showToast('Failed to copy.'));
+    }
+
+    function handleMathJaxV2Click(event) {
+        const result = extractMathJaxV2LatexFromClickTarget(event.target);
+        if (!result) { showToast('No LaTeX found.'); return; }
+        navigator.clipboard.writeText(result.latex)
+            .then(() => { showToast('Copied!'); recordStat('mathjax', result.latex.length); })
             .catch(() => showToast('Failed to copy.'));
     }
 
@@ -97,6 +130,14 @@
                 attached.add(el);
                 el.style.cursor = 'pointer';
                 el.addEventListener('click', handleMathJaxClick);
+            });
+
+            document.querySelectorAll('.MathJax').forEach(el => {
+                if (attached.has(el)) return;
+                if (!getMathJaxV2Latex(el)) return;
+                attached.add(el);
+                el.style.cursor = 'pointer';
+                el.addEventListener('click', handleMathJaxV2Click);
             });
         }
     }
@@ -129,6 +170,12 @@
                     frag.querySelectorAll('mjx-container').forEach(c => {
                         const latex = c.querySelector('mjx-math[data-latex]')?.dataset?.latex?.trim();
                         if (latex) { c.replaceWith(document.createTextNode(latex)); mathjaxChars += latex.length; }
+                    });
+                    // MathJax v2: resolve each cloned .MathJax frame back to its
+                    // source <script> in the live document via the shared id.
+                    frag.querySelectorAll('.MathJax[id]').forEach(m => {
+                        const latex = getMathJaxV2Latex(m);
+                        if (latex) { m.replaceWith(document.createTextNode(latex)); mathjaxChars += latex.length; }
                     });
                 }
                 if (katexChars + mathjaxChars > 0) {
