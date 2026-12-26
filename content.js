@@ -1,8 +1,6 @@
 (function () {
     'use strict';
 
-    const VERSION_ID = "1.1";
-
     function domainMatches(pattern, hostname) {
         if (pattern.startsWith('*.')) {
             const base = pattern.slice(2);
@@ -104,81 +102,99 @@
         }
     }
 
-    chrome.storage.local.get('copytex', result => {
-        const saved = result.copytex || {};
-        const cfg = {
+    function buildConfig(saved = {}) {
+        return {
             features: { katex: true, mathjax: true, ...(saved.features || {}) },
             listMode: saved.listMode || 'blacklist',
             blacklist: saved.blacklist || [],
             whitelist: saved.whitelist || []
         };
+    }
 
-        if (!shouldRun(cfg)) return;
+    // Settings changed in the popup apply to open tabs right away, so the
+    // listeners are always attached and check the current settings each time
+    let cfg = null;
+    let active = false;
 
-        document.addEventListener('copy', e => {
-            const sel = window.getSelection();
-            let katexChars = 0, mathjaxChars = 0;
-            let clipText = null, clipHtml = null;
-
-            if (sel && !sel.isCollapsed) {
-                const frag = sel.getRangeAt(0).cloneContents();
-                if (cfg.features.katex !== false) {
-                    frag.querySelectorAll('.katex').forEach(k => {
-                        const latex = getKatexLatex(k)?.latex;
-                        if (latex) { k.replaceWith(document.createTextNode(latex)); katexChars += latex.length; }
-                    });
-                }
-                if (cfg.features.mathjax !== false) {
-                    frag.querySelectorAll('mjx-container').forEach(c => {
-                        const latex = c.querySelector('mjx-math[data-latex]')?.dataset?.latex?.trim();
-                        if (latex) { c.replaceWith(document.createTextNode(latex)); mathjaxChars += latex.length; }
-                    });
-                }
-                if (katexChars + mathjaxChars > 0) {
-                    const div = document.createElement('div');
-                    div.appendChild(frag);
-                    clipText = div.textContent;
-                    clipHtml = div.innerHTML;
-                }
-            }
-
-            // MathJax: handle sub-element selection via mjx-selected (MathJax internal selection)
-            // that wasn't captured above via the browser selection fragment
-            if (cfg.features.mathjax !== false && mathjaxChars === 0) {
-                const seen = new Set();
-                const parts = [];
-                document.querySelectorAll('.mjx-selected').forEach(el => {
-                    const latex = getMathJaxSelectedLatex(el);
-                    if (latex && !seen.has(latex)) {
-                        seen.add(latex);
-                        parts.push(latex);
-                        mathjaxChars += latex.length;
-                    }
-                });
-                if (parts.length > 0) {
-                    const joined = parts.join(' ');
-                    clipText = clipText ? clipText + ' ' + joined : joined;
-                    clipHtml = clipHtml ? clipHtml + ' ' + joined : joined;
-                }
-            }
-
-            if (clipText !== null) {
-                e.clipboardData.setData('text/plain', clipText);
-                e.clipboardData.setData('text/html', clipHtml);
-                e.preventDefault();
-            }
-
-            if (katexChars > 0) recordStat('katex', katexChars);
-            if (mathjaxChars > 0) recordStat('mathjax', mathjaxChars);
-        });
-
-        document.addEventListener('click', e => handleDocumentClick(cfg, e), true);
-
+    function applyConfig(saved) {
+        cfg = buildConfig(saved);
+        active = shouldRun(cfg);
         // Pointer cursor comes from content.css, scoped by this attribute
+        if (!active) {
+            document.documentElement.removeAttribute('data-copytex');
+            return;
+        }
         const enabled = [];
         if (cfg.features.katex !== false) enabled.push('katex');
         if (cfg.features.mathjax !== false) enabled.push('mathjax');
         document.documentElement.setAttribute('data-copytex', enabled.join(' '));
+    }
+
+    function handleCopy(e) {
+        if (!active) return;
+        const sel = window.getSelection();
+        let katexChars = 0, mathjaxChars = 0;
+        let clipText = null, clipHtml = null;
+
+        if (sel && !sel.isCollapsed) {
+            const frag = sel.getRangeAt(0).cloneContents();
+            if (cfg.features.katex !== false) {
+                frag.querySelectorAll('.katex').forEach(k => {
+                    const latex = getKatexLatex(k)?.latex;
+                    if (latex) { k.replaceWith(document.createTextNode(latex)); katexChars += latex.length; }
+                });
+            }
+            if (cfg.features.mathjax !== false) {
+                frag.querySelectorAll('mjx-container').forEach(c => {
+                    const latex = c.querySelector('mjx-math[data-latex]')?.dataset?.latex?.trim();
+                    if (latex) { c.replaceWith(document.createTextNode(latex)); mathjaxChars += latex.length; }
+                });
+            }
+            if (katexChars + mathjaxChars > 0) {
+                const div = document.createElement('div');
+                div.appendChild(frag);
+                clipText = div.textContent;
+                clipHtml = div.innerHTML;
+            }
+        }
+
+        // MathJax: handle sub-element selection via mjx-selected (MathJax internal selection)
+        // that wasn't captured above via the browser selection fragment
+        if (cfg.features.mathjax !== false && mathjaxChars === 0) {
+            const seen = new Set();
+            const parts = [];
+            document.querySelectorAll('.mjx-selected').forEach(el => {
+                const latex = getMathJaxSelectedLatex(el);
+                if (latex && !seen.has(latex)) {
+                    seen.add(latex);
+                    parts.push(latex);
+                    mathjaxChars += latex.length;
+                }
+            });
+            if (parts.length > 0) {
+                const joined = parts.join(' ');
+                clipText = clipText ? clipText + ' ' + joined : joined;
+                clipHtml = clipHtml ? clipHtml + ' ' + joined : joined;
+            }
+        }
+
+        if (clipText !== null) {
+            e.clipboardData.setData('text/plain', clipText);
+            e.clipboardData.setData('text/html', clipHtml);
+            e.preventDefault();
+        }
+
+        if (katexChars > 0) recordStat('katex', katexChars);
+        if (mathjaxChars > 0) recordStat('mathjax', mathjaxChars);
+    }
+
+    chrome.storage.local.get('copytex', result => {
+        applyConfig(result.copytex);
+        document.addEventListener('copy', handleCopy);
+        document.addEventListener('click', e => { if (active) handleDocumentClick(cfg, e); }, true);
+        chrome.storage.onChanged?.addListener((changes, area) => {
+            if (area === 'local' && changes.copytex) applyConfig(changes.copytex.newValue);
+        });
     });
 
 })();

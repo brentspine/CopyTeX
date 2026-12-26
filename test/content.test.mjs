@@ -87,6 +87,44 @@ describe('settings', () => {
         assert.equal(listed.clipboard, '\\mathcal{O}(N)');
         assert.equal(other.clipboard, null);
     });
+
+    test('changes from the popup apply without reloading the page', async () => {
+        const page = loadPage(leetcode);
+        page.saveConfig({ features: { katex: false } });
+        page.click(page.document.querySelector('.katex'));
+        await page.settle();
+        assert.equal(page.clipboard, null);
+        assert.equal(page.document.documentElement.dataset.copytex, 'mathjax');
+
+        page.saveConfig({ features: { katex: true } });
+        page.click(page.document.querySelector('.katex'));
+        await page.settle();
+        assert.equal(page.clipboard, '\\mathcal{O}(N)');
+    });
+
+    test('blocking the current site turns the page off right away, and unblocking turns it back on', async () => {
+        const page = loadPage(leetcode, { url: 'https://leetcode.com/' });
+        page.saveConfig({ blacklist: ['leetcode.com'] });
+        assert.equal(page.document.documentElement.dataset.copytex, undefined);
+        page.click(page.document.querySelector('.katex'));
+        await page.settle();
+        assert.equal(page.clipboard, null);
+        assert.ok(!page.copySelection(page.document.querySelector('p')).prevented);
+
+        page.saveConfig({ blacklist: [] });
+        page.click(page.document.querySelector('.katex'));
+        await page.settle();
+        assert.equal(page.clipboard, '\\mathcal{O}(N)');
+    });
+
+    test('a page that starts blocked turns on when unblocked', async () => {
+        const page = loadPage(leetcode, { url: 'https://leetcode.com/', config: { blacklist: ['leetcode.com'] } });
+        page.saveConfig({ blacklist: [] });
+        assert.equal(page.document.documentElement.dataset.copytex, 'katex mathjax');
+        page.click(page.document.querySelector('.katex'));
+        await page.settle();
+        assert.equal(page.clipboard, '\\mathcal{O}(N)');
+    });
 });
 
 describe('copying a selection', () => {

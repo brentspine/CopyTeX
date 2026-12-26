@@ -45,13 +45,24 @@ export function loadPage(bodyHtml, { config, url = 'https://example.com/' } = {}
     const w = dom.window;
     const store = config ? { copytex: config } : {};
     const result = { window: w, document: w.document, clipboard: null, store };
+    const changeListeners = [];
+
+    const set = obj => {
+        const changes = {};
+        for (const [key, newValue] of Object.entries(obj)) {
+            changes[key] = { oldValue: structuredClone(store[key]), newValue: structuredClone(newValue) };
+        }
+        Object.assign(store, structuredClone(obj));
+        for (const listener of changeListeners) listener(changes, 'local');
+    };
 
     w.chrome = {
         storage: {
             local: {
                 get: (key, cb) => cb(key in store ? { [key]: structuredClone(store[key]) } : {}),
-                set: obj => Object.assign(store, structuredClone(obj)),
+                set,
             },
+            onChanged: { addListener: fn => changeListeners.push(fn) },
         },
     };
     Object.defineProperty(w.navigator, 'clipboard', {
@@ -64,6 +75,8 @@ export function loadPage(bodyHtml, { config, url = 'https://example.com/' } = {}
         .filter(el => el.style.position === 'fixed')
         .map(el => el.textContent);
     result.click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    /** Save new settings, as the popup does in another context. */
+    result.saveConfig = cfg => set({ copytex: cfg });
     result.settle = () => new Promise(r => setTimeout(r, 0));
 
     /** Select the contents of el and fire a copy event; returns what was put on the clipboard. */
