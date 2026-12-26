@@ -1,0 +1,11 @@
+{
+  "katex": {
+    "lastPassed": "0.19.2",
+    "failingSince": null
+  },
+  "tested": "2026-12-26",
+  "mathjax": {
+    "lastPassed": "4.1.3",
+    "failingSince": null
+  }
+}

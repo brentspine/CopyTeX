@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Twice a week (Monday and Thursday): test the newest KaTeX and MathJax, to hear
+  # about a release that breaks CopyTeX before users do
+  schedule:
+    - cron: '0 6 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pinned versions (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  latest:
+    name: Latest KaTeX and MathJax
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the "Last tested with" line in the README
+      issues: write   # open an issue when a library's newest release fails
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save katex-latest@npm:katex@latest @mathjax/src@latest
+      # Tests each library on its own and updates README.md and test/compat.json
+      - id: compat
+        run: node scripts/compat.mjs --issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # A commit on every run also keeps GitHub from disabling the schedule after
+      # 60 days without activity. Pushes made with this token start no new runs.
+      - name: Commit the result
+        if: github.ref_name == github.event.repository.default_branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md test/compat.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Update tested versions'
+          git pull --rebase
+          git push
+      - name: Fail if a newest release fails
+        if: steps.compat.outputs.failed == 'true'
+        run: exit 1

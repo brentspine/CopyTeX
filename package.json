@@ -1,0 +1,16 @@
+{
+  "name": "copytex",
+  "private": true,
+  "description": "Development and test setup for the CopyTeX browser extension. Not part of the packaged extension.",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "katex-0.13": "npm:katex@0.13.24",
+    "katex-0.16": "npm:katex@0.16.47",
+    "katex-0.18": "npm:katex@0.18.11",
+    "katex-0.19": "npm:katex@0.19.2",
+    "@mathjax/src": "4.1.3"
+  }
+}
