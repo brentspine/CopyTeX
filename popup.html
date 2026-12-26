@@ -79,6 +79,33 @@
 
         input:checked + .slider { background: #4f8ef7; }
         input:checked + .slider::before { transform: translateX(18px); }
+        input:focus-visible + .slider { outline: 2px solid #4f8ef7; outline-offset: 2px; }
+
+        button:focus-visible { outline: 2px solid #4f8ef7; outline-offset: 2px; }
+
+        .toggle-row + .toggle-row { margin-top: 10px; }
+        label.toggle-row { cursor: pointer; }
+
+        /* Current site */
+        .site-host {
+            font-size: 12px;
+            font-family: 'Courier New', monospace;
+            color: #ccc;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-right: 10px;
+        }
+
+        .site-hint {
+            font-size: 11px;
+            color: #666;
+            margin-top: 8px;
+            line-height: 1.5;
+        }
+
+        .site-hint:empty { display: none; }
 
         /* Mode segmented control */
         .mode-switch {
@@ -105,6 +132,9 @@
 
         .mode-option {
             flex: 1;
+            background: none;
+            border: none;
+            font-family: inherit;
             text-align: center;
             padding: 7px 0;
             font-size: 12px;
@@ -313,6 +343,25 @@
         .stat-type-name { font-size: 12px; color: #888; text-transform: capitalize; }
         .stat-type-count { font-size: 12px; color: #ccc; font-weight: 600; }
 
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+
+        .reset-btn {
+            background: none;
+            border: none;
+            color: #555;
+            font-size: 11px;
+            cursor: pointer;
+            padding: 0;
+            transition: color 0.15s;
+        }
+
+        .reset-btn:hover { color: #ff5555; }
+        .reset-btn.confirm { color: #ff5555; }
+
         .stats-site-title {
             font-size: 11px;
             color: #666;
@@ -371,38 +420,50 @@
         <h1>CopyTeX</h1>
     </div>
 
+    <section id="site-section" style="display:none;">
+        <div class="section-title">This Site</div>
+        <label class="toggle-row">
+            <span class="site-host" id="site-host"></span>
+            <span class="switch">
+                <input type="checkbox" id="site-enabled">
+                <span class="slider"></span>
+            </span>
+        </label>
+        <p class="site-hint" id="site-hint"></p>
+    </section>
+
     <section>
         <div class="section-title">Features</div>
-        <div class="toggle-row">
+        <label class="toggle-row">
             <span>KaTeX</span>
-            <label class="switch">
+            <span class="switch">
                 <input type="checkbox" id="feature-katex">
                 <span class="slider"></span>
-            </label>
-        </div>
-        <div class="toggle-row" style="margin-top:10px;">
+            </span>
+        </label>
+        <label class="toggle-row">
             <span>MathJax</span>
-            <label class="switch">
+            <span class="switch">
                 <input type="checkbox" id="feature-mathjax">
                 <span class="slider"></span>
-            </label>
-        </div>
+            </span>
+        </label>
     </section>
 
     <section>
         <div class="section-title">Site Filtering</div>
 
-        <div class="mode-switch">
+        <div class="mode-switch" role="group" aria-label="Filtering mode">
             <div class="mode-pill" id="mode-pill"></div>
-            <div class="mode-option active" id="opt-blacklist">Blacklist</div>
-            <div class="mode-option" id="opt-whitelist">Whitelist</div>
+            <button type="button" class="mode-option active" id="opt-blacklist" aria-pressed="true">Blacklist</button>
+            <button type="button" class="mode-option" id="opt-whitelist" aria-pressed="false">Whitelist</button>
         </div>
 
-        <p class="mode-desc" id="mode-desc"></p>
+        <p class="mode-desc" id="mode-desc" aria-live="polite"></p>
 
         <div class="list-header">
             <span class="list-title" id="list-title"></span>
-            <button class="add-btn" id="add-btn">+ Add domain</button>
+            <button type="button" class="add-btn" id="add-btn">+ Add domain</button>
         </div>
 
         <div class="domain-list" id="domain-list"></div>
@@ -410,8 +471,8 @@
 
         <div class="add-form" id="add-form" style="display:none;">
             <div class="add-form-row">
-                <input type="text" id="domain-input" placeholder="example.com" autocomplete="off" spellcheck="false">
-                <button class="cancel-btn" id="cancel-add" title="Cancel">×</button>
+                <input type="text" id="domain-input" placeholder="example.com" autocomplete="off" spellcheck="false" aria-label="Domain">
+                <button type="button" class="cancel-btn" id="cancel-add" title="Cancel" aria-label="Cancel">×</button>
             </div>
             <div class="subdomain-q" id="subdomain-q" style="display:none;">
                 <p>Include all subdomains of <strong id="domain-preview"></strong>?</p>
@@ -424,7 +485,10 @@
     </section>
 
     <section>
-        <div class="section-title">Stats</div>
+        <div class="section-header">
+            <div class="section-title">Stats</div>
+            <button type="button" class="reset-btn" id="stats-reset" style="display:none;">Reset</button>
+        </div>
 
         <div class="stats-overview" id="stats-overview" style="display:none;">
             <div class="stat-card">

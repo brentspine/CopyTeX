@@ -8,6 +8,16 @@ const DEFAULTS = {
 };
 
 let cfg = structuredClone(DEFAULTS);
+let currentHost = null;
+
+// Same matching as content.js
+function domainMatches(pattern, hostname) {
+    if (pattern.startsWith('*.')) {
+        const base = pattern.slice(2);
+        return hostname === base || hostname.endsWith('.' + base);
+    }
+    return hostname === pattern;
+}
 
 function load() {
     return new Promise(r => chrome.storage.local.get('copytex', d => {
@@ -40,6 +50,8 @@ function renderMode() {
     document.getElementById('mode-pill').classList.toggle('whitelist', !isBL);
     document.getElementById('opt-blacklist').classList.toggle('active', isBL);
     document.getElementById('opt-whitelist').classList.toggle('active', !isBL);
+    document.getElementById('opt-blacklist').setAttribute('aria-pressed', String(isBL));
+    document.getElementById('opt-whitelist').setAttribute('aria-pressed', String(!isBL));
     document.getElementById('mode-desc').textContent = isBL
         ? 'Extension runs everywhere except the listed domains.'
         : 'Extension runs only on the listed domains.';
@@ -47,6 +59,7 @@ function renderMode() {
 }
 
 function renderList() {
+    renderSite();
     const list = activeList();
     const container = document.getElementById('domain-list');
     const empty = document.getElementById('empty-state');
@@ -75,7 +88,9 @@ function renderList() {
 
         const btn = document.createElement('button');
         btn.className = 'remove-btn';
+        btn.type = 'button';
         btn.title = 'Remove';
+        btn.setAttribute('aria-label', `Remove ${domain}`);
         btn.textContent = '×';
         btn.addEventListener('click', async () => {
             setActiveList(activeList().filter((_, j) => j !== i));
@@ -164,6 +179,58 @@ function initAddForm() {
     });
 }
 
+// "This site": one switch for the current tab's host, on top of the lists below
+function renderSite() {
+    if (!currentHost) return;
+    const list = activeList();
+    const matching = list.filter(p => domainMatches(p, currentHost));
+    const isBL = cfg.listMode === 'blacklist';
+    const enabled = isBL ? matching.length === 0 : matching.length > 0;
+
+    document.getElementById('site-enabled').checked = enabled;
+
+    // Turning a site on in blacklist mode, or off in whitelist mode, removes every
+    // rule that matches it: say so when that includes a rule for other sites too
+    const broader = matching.filter(p => p !== currentHost);
+    const hint = document.getElementById('site-hint');
+    if (broader.length) {
+        hint.textContent = isBL
+            ? `Blocked by ${broader.join(', ')}. Turning it on removes that rule.`
+            : `Enabled by ${broader.join(', ')}. Turning it off removes that rule.`;
+    } else {
+        hint.textContent = '';
+    }
+}
+
+async function setSiteEnabled(enabled) {
+    const isBL = cfg.listMode === 'blacklist';
+    const list = activeList();
+    const add = isBL ? !enabled : enabled;
+    if (add) {
+        if (!list.some(p => domainMatches(p, currentHost))) setActiveList([...list, currentHost]);
+    } else {
+        setActiveList(list.filter(p => !domainMatches(p, currentHost)));
+    }
+    await save();
+    renderList();
+}
+
+function initSite() {
+    return new Promise(r => chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
+        try {
+            const url = new URL(tabs[0]?.url);
+            // Content scripts only run on web pages
+            if (url.protocol === 'http:' || url.protocol === 'https:') currentHost = url.hostname || null;
+        } catch {}
+        if (currentHost) {
+            document.getElementById('site-host').textContent = currentHost;
+            document.getElementById('site-section').style.display = 'block';
+            document.getElementById('site-enabled').addEventListener('change', e => setSiteEnabled(e.target.checked));
+        }
+        r();
+    }));
+}
+
 function loadStats() {
     return new Promise(r => chrome.storage.local.get('copytex_stats', d => r(d.copytex_stats || null)));
 }
@@ -176,7 +243,10 @@ function renderStats(stats) {
     const byType   = document.getElementById('stats-by-type');
     const bySite   = document.getElementById('stats-by-site');
 
+    const reset    = document.getElementById('stats-reset');
+
     if (!stats || !stats.totalCount) {
+        reset.style.display = 'none';
         empty.style.display = 'block';
         overview.style.display = 'none';
         byType.style.display = 'none';
@@ -184,6 +254,7 @@ function renderStats(stats) {
         return;
     }
 
+    reset.style.display = 'inline';
     empty.style.display = 'none';
     overview.style.display = 'flex';
     document.getElementById('stat-total-count').textContent = fmtNum(stats.totalCount);
@@ -243,8 +314,31 @@ function renderStats(stats) {
     }
 }
 
+// Two clicks to reset: confirm() is unreliable in extension popups
+function initStatsReset() {
+    const btn = document.getElementById('stats-reset');
+    let timer = null;
+    const disarm = () => {
+        clearTimeout(timer);
+        timer = null;
+        btn.classList.remove('confirm');
+        btn.textContent = 'Reset';
+    };
+    btn.addEventListener('click', () => {
+        if (!timer) {
+            btn.classList.add('confirm');
+            btn.textContent = 'Click again to reset';
+            timer = setTimeout(disarm, 3000);
+            return;
+        }
+        disarm();
+        chrome.storage.local.remove('copytex_stats', () => renderStats(null));
+    });
+}
+
 async function init() {
     await load();
+    await initSite();
 
     document.getElementById('feature-katex').checked = cfg.features.katex;
     document.getElementById('feature-mathjax').checked = cfg.features.mathjax;
@@ -254,6 +348,7 @@ async function init() {
     initAddForm();
 
     renderStats(await loadStats());
+    initStatsReset();
 
     document.getElementById('feature-katex').addEventListener('change', async e => {
         cfg.features.katex = e.target.checked;
