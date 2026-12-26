@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const VERSION_ID = "1.0";
+    const VERSION_ID = "1.1";
 
     function domainMatches(pattern, hostname) {
         if (pattern.startsWith('*.')) {
@@ -45,13 +45,24 @@
         });
     }
 
-    function handleClick(event) {
-        const annotation = event.currentTarget.querySelector('annotation');
-        if (!annotation) { showToast('No annotation found.'); return; }
-        const text = annotation.textContent.trim();
-        if (!text) { showToast('Annotation is empty.'); return; }
-        navigator.clipboard.writeText(text)
-            .then(() => { showToast('Copied!'); recordStat('katex', text.length); })
+    // Prefer the MathML annotation; pages that render KaTeX with output: 'html'
+    // (e.g. LeetCode) have none, so rebuild the LaTeX from the rendered HTML.
+    function getKatexLatex(el) {
+        const annotation = el.querySelector('annotation[encoding="application/x-tex"]') || el.querySelector('annotation');
+        const text = annotation?.textContent?.trim();
+        if (text) return { latex: text, exact: true };
+        const rebuilt = globalThis.CopyTeXKatex?.toLatex(el);
+        return rebuilt ? { latex: rebuilt, exact: false } : null;
+    }
+
+    function copyKatex(el) {
+        const result = getKatexLatex(el);
+        if (!result) { showToast('No LaTeX found.'); return; }
+        navigator.clipboard.writeText(result.latex)
+            .then(() => {
+                showToast(result.exact ? 'Copied!' : 'Copied! (reconstructed from rendered formula)');
+                recordStat('katex', result.latex.length);
+            })
             .catch(() => showToast('Failed to copy.'));
     }
 
@@ -69,35 +80,27 @@
         return null;
     }
 
-    function handleMathJaxClick(event) {
-        if (event.target !== event.currentTarget) return;
-        const latex = getMathJaxLatex(event.currentTarget);
+    function copyMathJax(container) {
+        const latex = getMathJaxLatex(container);
         if (!latex) { showToast('No LaTeX found.'); return; }
         navigator.clipboard.writeText(latex)
             .then(() => { showToast('Copied!'); recordStat('mathjax', latex.length); })
             .catch(() => showToast('Failed to copy.'));
     }
 
-    const attached = new WeakSet();
-
-    function updateListeners(cfg) {
+    // One delegated listener instead of a listener per formula: no need to watch
+    // the DOM for new formulas, which was slow on pages that stream content.
+    function handleDocumentClick(cfg, event) {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
         if (cfg.features.katex !== false) {
-            document.querySelectorAll('.katex').forEach(el => {
-                if (attached.has(el)) return;
-                attached.add(el);
-                el.style.cursor = 'pointer';
-                el.addEventListener('click', handleClick);
-            });
+            const katex = target.closest('.katex');
+            if (katex) { copyKatex(katex); return; }
         }
-
-        if (cfg.features.mathjax !== false) {
-            document.querySelectorAll('mjx-container').forEach(el => {
-                if (attached.has(el)) return;
-                if (!getMathJaxLatex(el)) return;
-                attached.add(el);
-                el.style.cursor = 'pointer';
-                el.addEventListener('click', handleMathJaxClick);
-            });
+        // Only clicks on the container itself, so MathJax's own sub-expression
+        // selection keeps working
+        if (cfg.features.mathjax !== false && target.tagName === 'MJX-CONTAINER' && getMathJaxLatex(target)) {
+            copyMathJax(target);
         }
     }
 
@@ -121,7 +124,7 @@
                 const frag = sel.getRangeAt(0).cloneContents();
                 if (cfg.features.katex !== false) {
                     frag.querySelectorAll('.katex').forEach(k => {
-                        const latex = k.querySelector('annotation')?.textContent?.trim();
+                        const latex = getKatexLatex(k)?.latex;
                         if (latex) { k.replaceWith(document.createTextNode(latex)); katexChars += latex.length; }
                     });
                 }
@@ -169,9 +172,13 @@
             if (mathjaxChars > 0) recordStat('mathjax', mathjaxChars);
         });
 
-        const observer = new MutationObserver(() => updateListeners(cfg));
-        observer.observe(document.body, { childList: true, subtree: true });
-        updateListeners(cfg);
+        document.addEventListener('click', e => handleDocumentClick(cfg, e), true);
+
+        // Pointer cursor comes from content.css, scoped by this attribute
+        const enabled = [];
+        if (cfg.features.katex !== false) enabled.push('katex');
+        if (cfg.features.mathjax !== false) enabled.push('mathjax');
+        document.documentElement.setAttribute('data-copytex', enabled.join(' '));
     });
 
 })();
