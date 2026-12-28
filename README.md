@@ -4,7 +4,7 @@ Chrome Extension for copying KaTeX & MathJax from websites
 **Chrome Web Store:** [copytex-copy-latex-katex](https://chromewebstore.google.com/detail/copytex-copy-latex-katex/pjghgggdfbfogeejfoghmcpacbbjnmel?hl=de&authuser=0)<br>
 **Firefox:** Yet to be submitted
 
-[![Tests](https://github.com/brentspine/CopyTeX/actions/workflows/test.yml/badge.svg)](https://github.com/brentspine/CopyTeX/actions/workflows/test.yml) <!-- compat -->Last tested with KaTeX 0.19.2 and MathJax 4.1.3 on 2026-12-26<!-- /compat -->
+[![Tests](https://github.com/brentspine/CopyTeX/actions/workflows/test.yml/badge.svg)](https://github.com/brentspine/CopyTeX/actions/workflows/test.yml) <!-- compat -->Last tested with KaTeX 0.19.4 and MathJax 4.1.3 on 2026-12-28<!-- /compat -->
 
 #### KaTeX
 
